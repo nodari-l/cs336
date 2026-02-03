@@ -37,7 +37,7 @@ class Tokenizer:
                 self.reverse_vocab[sp] = len(self.vocab)
 
     def find_max_freq_pair(self, pre_tok_counter: dict[bytes, int]) -> tuple[bytes, bytes] | None:
-        pairs_counter: [tuple[bytes, bytes], int] = defaultdict(int)
+        pairs_counter: dict[tuple[bytes, bytes], int] = defaultdict(int)
 
         for pre_tok, count in pre_tok_counter.items():
             n = len(pre_tok)
@@ -56,29 +56,20 @@ class Tokenizer:
     ) -> dict[bytes, int]:
         """
         """
-        # print(">>> MERGING", mfp)
         new_pre_tok_counter: dict[tuple[bytes,...], int] = {}
 
         for pre_tok in pre_tok_counter:
-            # print(">>> PRE TOK", pre_tok)
             new_tok = []
             i = 0
 
-            while i < len(pre_tok)-1:
-                if pre_tok[i] == mfp[0] and pre_tok[i+1] == mfp[1]:
-                    new_tok.append(b""+bytes(mfp[0])+bytes(mfp[1]))
+            while i < len(pre_tok):
+                if i < len(pre_tok) - 1 and pre_tok[i] == mfp[0] and pre_tok[i+1] == mfp[1]:
+                    new_tok.append(mfp[0] + mfp[1])
                     i += 2
                 else:
-                    new_tok.append(bytes(pre_tok[i]))
+                    new_tok.append(pre_tok[i])
                     i += 1
 
-            if i < len(pre_tok):
-                new_tok.append(pre_tok[-1])
-
-            # if not new_tok:
-            #     break
-
-            # print(">>> NEW TOK", new_tok)
             new_pre_tok_counter[tuple(new_tok)] = pre_tok_counter[pre_tok]
 
         return new_pre_tok_counter
@@ -86,11 +77,15 @@ class Tokenizer:
     def pre_tokenize(self, text: str) -> tuple[bytes,bool]:
         SPLIT_PAT = "(" + "|".join(re.escape(k) for k in self.special_tokens_raw) + ")"
 
-        for chunk in re.splititer(SPLIT_PAT, text):
+        if self.special_tokens_raw:
+            chunks = re.splititer(SPLIT_PAT, text)
+        else:
+            chunks = [text]
+
+
+        for chunk in chunks:
             if not chunk:
                 continue
-
-            # print(">>> CHUNK", chunk)
 
             if chunk in self.special_tokens_raw:
                 yield (chunk.encode(self.encoding), True)
@@ -103,20 +98,18 @@ class Tokenizer:
                 yield (item[0].encode(self.encoding), False)
 
     def train(self, text: str) -> None:
-        pre_tok_counter: [tuple[bytes,...], int] = defaultdict(int)
+        pre_tok_counter: dict[tuple[bytes,...], int] = defaultdict(int)
 
         for token, is_special in self.pre_tokenize(text):
             if not is_special:
                 pre_tok_counter[bts_to_bts_tpl(token)] += 1
 
-        # print(">>> PRE_TOK_COUNTER", pre_tok_counter)
         while len(self.vocab) < self.max_vocab_size:
             mfp = self.find_max_freq_pair(pre_tok_counter)
 
             if not mfp:
                 break
 
-            # print(">>> MAX_FREQ_PAIR", mfp, bytes(mfp[0]), bytes(mfp[1]))
             self.merges.append(mfp)
             new_token = b"".join(map(bytes, mfp))
             new_idx = len(self.vocab)
@@ -125,15 +118,11 @@ class Tokenizer:
 
             pre_tok_counter = self.merge_max_freq_pair(pre_tok_counter, mfp)
 
-        print("->-> VOCAB SIZE", len(self.vocab), len(self.reverse_vocab))
-
     def encode(self, text) -> list[int]:
         ids = []
 
         for tok, is_special in self.pre_tokenize(text):
-            # print(">>> ENCODE::TOKEN", tok, is_special)
             if is_special:
-                # print(">>> ENCODE::TOKEN_IS_SPEICIAL", tok, self.reverse_vocab[tok])
                 ids.append(self.reverse_vocab[tok])
             else:
                 tok = bts_to_bts_tpl(tok)
@@ -167,9 +156,7 @@ class Tokenizer:
         parts = []
 
         for tid in encoded_ids:
-            # print("DEcoding tid", tid, self.vocab[tid])
             parts.append(self.vocab[tid])
-        # print(">>> PARTS", b"".join(parts))
         return b"".join(parts).decode(self.encoding, errors="ignore")
 
 
@@ -183,5 +170,5 @@ But, in a larger sense, we can not dedicate—we can not consecrate—we can not
     t = Tokenizer(special_tokens=["<|endoftext|>"])
     t.train(txt)
     ids = t.encode("Now we are engaged in a great civil war")
-    print("=== ENCODED IDS", ids)
+    # print("=== ENCODED IDS", ids)
     print(t.decode(ids))
